@@ -10,6 +10,36 @@ answer from stored project evidence. The server is read-only: do not assume you
 can upload files, index new documents, run workflows, delete assets, or change
 project state through MCP.
 
+## Project Selection
+
+One API key can reach several projects, so you must lock onto exactly one
+project before reading any evidence. The project is the unit of truth: searching
+the wrong project returns confident but wrong answers.
+
+1. Call `infeld.get_projects` FIRST, before any other project tool. It returns
+   every project the key can access with its `projectUuid`, `name`, `title`, and
+   `description`.
+2. Match the user's request to a single project using that metadata — an
+   explicit project name, or an unmistakable reference to its title/description.
+3. Proceed to the other tools only when you are **100% sure** of the match:
+   either the user named the project, or exactly one project can plausibly fit
+   the request. Pass the chosen `projectUuid` to every later tool call.
+4. If the project is not named, OR two or more projects could plausibly match,
+   OR you have any doubt: **do not guess and do not pick the most likely one.**
+   Call `infeld.select_project` to ask the user (optionally pass a `hint` of
+   what they seemed to mean). On supporting clients this shows a native picker
+   and returns the chosen `projectUuid` — continue with it immediately. If it
+   returns a `prompt` string instead (the client can't show a picker), display
+   that prompt verbatim and wait for the user's reply before continuing. Either
+   way, **do not proceed until a project is chosen.**
+
+5. Once the user (or an unambiguous match) selects a project, reuse that
+   `projectUuid` for the rest of the session; do not re-ask or switch projects
+   unless the user asks for a different one.
+
+If the connection is already scoped to a single project, `infeld.get_projects`
+returns just that project and `projectUuid` is optional on the other tools.
+
 ## Evidence Surfaces
 
 Infeld evidence comes from stored MCP-accessible data:
@@ -64,6 +94,17 @@ keyword tricks (`latest`, `final`, `Sent:` headers):
 
 ## Tools
 
+Every tool except `infeld.get_projects` takes a `projectUuid` identifying the
+project to act on. Get it from `infeld.get_projects` (see Project Selection). It
+is optional only when the connection is already scoped to one project.
+
+0. `infeld.get_projects` — list the projects this key can access, with
+   `projectUuid`, `name`, `title`, and `description`. No arguments. Call this
+   first to choose the project; ask the user when the choice is ambiguous.
+0b. `infeld.select_project` — ask the user to pick a project when you are not
+   100% sure. Optional `hint`. Returns the chosen `{ projectUuid, name }`, or a
+   `prompt` string to display when the client can't show a picker. Prefer this
+   over writing your own selection question.
 1. `infeld.search` — hybrid (semantic + keyword) search over current project
    knowledge. `query` is required; optional `limit` (1-20) and `asOf` (ISO
    datetime for point-in-time view). Start here for factual questions.
