@@ -6,9 +6,10 @@ description: Use Infeld MCP to search stored project knowledge and original file
 # Infeld Skill
 
 Use this skill when an agent has access to the Infeld MCP server and needs to
-answer from stored project evidence. The server is read-only: do not assume you
-can upload files, index new documents, run workflows, delete assets, or change
-project state through MCP.
+answer from stored project evidence. Most tools are read-only. The one
+write-capable tool is `infeld.upload_files`, which uploads and indexes source
+documents; do not assume MCP can run workflows, delete assets, or change other
+project state.
 
 ## Project Selection
 
@@ -17,10 +18,11 @@ project before reading any evidence. The project is the unit of truth: searching
 the wrong project returns confident but wrong answers.
 
 1. Call `infeld.get_projects` FIRST, before any other project tool. It returns
-   every project the key can access with its `projectUuid`, `name`, `title`, and
-   `description`.
+   every project the key can access with its `projectUuid`, `name`,
+   `organizationName`, `title`, and `description`.
 2. Match the user's request to a single project using that metadata — an
-   explicit project name, or an unmistakable reference to its title/description.
+   explicit project or organization name, or an unmistakable reference to its
+   title/description.
 3. Proceed to the other tools only when you are **100% sure** of the match:
    either the user named the project, or exactly one project can plausibly fit
    the request. Pass the chosen `projectUuid` to every later tool call.
@@ -54,6 +56,25 @@ Infeld evidence comes from stored MCP-accessible data:
 Project context, prior knowledge, likely intent, and model memory are not proof.
 User-provided facts can be repeated as user-provided, but they are not proof of
 stored project data unless confirmed by MCP evidence.
+
+## Uploading Evidence
+
+Use `infeld.upload_files` only when the user explicitly asks you to add source
+files or when they provide a file and ask for it to be indexed. Uploading changes
+project state.
+
+- Choose the project first, exactly as in Project Selection.
+- Upload only source files the user intends to store in Infeld.
+- Use `utf8` content for text files and `base64` content for binary/PDF files.
+- Respect the tool result: some files may upload while others are rejected for
+  the same size, file count, storage, path, extension, and content-validation
+  limits as workspace uploads.
+- After a successful upload, tell the user indexing is a long-running job and
+  usually takes about 60 seconds before the new evidence is searchable.
+- After upload, wait for or check indexing only if the user asks, or if you need
+  the new evidence to answer the current question. Use `infeld.list_documents`,
+  `infeld.search`, or `infeld.read_document` to confirm indexed evidence before
+  citing it as proof.
 
 ## Temporal Knowledge Model
 
@@ -99,12 +120,19 @@ project to act on. Get it from `infeld.get_projects` (see Project Selection). It
 is optional only when the connection is already scoped to one project.
 
 0. `infeld.get_projects` — list the projects this key can access, with
-   `projectUuid`, `name`, `title`, and `description`. No arguments. Call this
-   first to choose the project; ask the user when the choice is ambiguous.
+   `projectUuid`, `name`, `organizationName`, `title`, and `description`. No
+   arguments. Call this first to choose the project; ask the user when the
+   choice is ambiguous.
 0b. `infeld.select_project` — ask the user to pick a project when you are not
-   100% sure. Optional `hint`. Returns the chosen `{ projectUuid, name }`, or a
-   `prompt` string to display when the client can't show a picker. Prefer this
-   over writing your own selection question.
+   100% sure. Optional `hint`. Returns the chosen
+   `{ projectUuid, name, organizationName }`, or a `prompt` string to display
+   when the client can't show a picker. Prefer this over writing your own
+   selection question.
+0c. `infeld.upload_files` - upload TXT/PDF files and queue indexing for the
+   selected project. Arguments: optional `path` folder prefix and `files`
+   entries with `{ name, content, encoding }`, where `encoding` is `utf8` or
+   `base64`. This is the only write-capable tool. Indexing is a long-running
+   job and usually takes about 60 seconds.
 1. `infeld.search` — hybrid (semantic + keyword) search over current project
    knowledge. `query` is required; optional `limit` (1-20) and `asOf` (ISO
    datetime for point-in-time view). Start here for factual questions.
